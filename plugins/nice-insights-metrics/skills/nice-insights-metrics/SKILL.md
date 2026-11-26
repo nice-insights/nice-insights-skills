@@ -1,7 +1,7 @@
 ---
 name: nice-insights-metrics
-description: MUST load before querying any Nice Insights ecommerce metrics MCP tool — ad, order, order line, inventory, product traffic, product review, cohort, cart funnel, timeseries, or email metrics. Covers ad spend, impressions, clicks, video views, CPM/CPC/CTR, CAC and blended CAC, gross/net sales (including manually supplied retail store sales), discounts, refunds, order and customer counts, contribution and acquisition margins, current available inventory, product page views and sessions, product reviews and average star rating, retention and LTV, Shopify checkout-funnel volumes, stage-advance rates, and overall conversion rate (sessions, carts, checkouts, orders), email profile counts, email-attributed sales, and email event volume. Before any order, order-line, or cohort query, ask whether to include or exclude refunds. Before any Amazon traffic query, ask whether to report by parent ASIN or child ASIN.
-metadata: { author: "nice-insights", version: "2.26" }
+description: MUST load before querying any Nice Insights ecommerce metrics MCP tool — ad, order, order line, inventory, product traffic, product review, cohort, cart funnel, timeseries, or email metrics. Covers ad spend, impressions, clicks, video views, CPM/CPC/CTR, CAC and blended CAC, gross/net sales (including manually supplied retail store sales), discounts, refunds, order and customer counts, contribution and acquisition margins, current and daily historical inventory, product page views and sessions, product reviews and average star rating, retention and LTV, Shopify checkout-funnel volumes, stage-advance rates, and overall conversion rate (sessions, carts, checkouts, orders), email profile counts, email-attributed sales, and email event volume. Before any order, order-line, or cohort query, ask whether to include or exclude refunds. Before any Amazon traffic query, ask whether to report by parent ASIN or child ASIN. Before any weekly, monthly or date-range inventory query, ask whether to report start, end or average inventory.
+metadata: { author: "nice-insights", version: "2.27" }
 ---
 
 # Nice Insights Metrics
@@ -41,7 +41,7 @@ Use these tools to answer analytics questions about advertising performance, sal
 | `query_ad_metrics` | Ad spend, impressions, clicks, video views, CPM, CPC, CTR |
 | `query_order_line_metrics` | Product-level sales — revenue, discounts, refunds, units |
 | `query_order_metrics` | Order-level costs and margins — shipping costs, fees, contribution margin, CAC |
-| `query_inventory_metrics` | Current available inventory (units in stock not yet committed to orders) by sales channel, product, or variant |
+| `query_inventory_metrics` | Available and on-hand inventory by sales channel, product, or variant: current stock by default, daily history, or start / end / average stock per week, month or date range |
 | `query_amazon_traffic_metrics` | Amazon product page views and sessions over time by sales channel, marketplace, parent ASIN, or child ASIN |
 | `query_review_metrics` | Product reviews — individual review title, text, and rating, or review counts and average star rating by product, review source, marketplace, rating, or submission period |
 | `query_customer_cohort_metrics` | Cohort retention/LTV matrices — sales, contribution margin, order counts, per-customer variants, retention rate, per-period active customers/rate, orders per active customer, share reaching order N, days until the second order, and calendar-month activity |
@@ -145,6 +145,20 @@ observation-only and do not change cohort denominators.
 
 ---
 
+## Step 2e: Confirm Inventory Calculation (BLOCKING — required before any period inventory query)
+
+**STOP. Before calling `query_inventory_metrics` with the `week` or `month` dimension, or with a `date_range` and no `date` dimension, you MUST ask the user whether they want start, end, or average inventory. Do NOT proceed with the tool call until they answer.** There is no default; the tool rejects these queries without `period_aggregation`. Skip the question only when the user has already said which one they want in this conversation.
+
+Ask: "Do you want starting, ending, or average inventory for each period?"
+
+- **Starting** → `period_aggregation: "start"`: stock on each channel's first reported day in the period.
+- **Ending** → `period_aggregation: "end"`: stock on each channel's last reported day in the period (closing stock).
+- **Average** → `period_aggregation: "average"`: each channel's daily stock averaged over the days it reported.
+
+Do not ask for current stock (no `date_range`, no time dimension) or daily rows (the `date` dimension); neither takes `period_aggregation`.
+
+---
+
 ## Step 3: Choose the Right Tool and Metrics
 
 > **Pass values exactly as listed.** Every dimension, metric, and `date_column` value in this skill is lowercase snake_case — pass tokens exactly as written (e.g. `spend`, `channel_name`, `order_date`). Filter values such as channel, transaction-type, and customer-type names keep the display casing shown in each section.
@@ -174,7 +188,7 @@ Every other tool requires explicit metric selection and returns no metric column
 | `Target Retail` | Target store (POS) sales from Additional Sales | No — units and net sales only |
 | `Shopify`, `TikTok` | Direct-to-consumer storefronts | Yes |
 
-In `query_inventory_metrics`, `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail` are the same retail (POS) channels; that tool returns their available stock from the Additional Inventory sheet.
+In `query_inventory_metrics`, `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail` are the same retail (POS) channels; that tool returns their available stock from the Additional Inventory sheet. Its `Amazon 3P` channel is Seller Central FBA stock in US warehouses.
 
 Never merge `Walmart 3P` with the Walmart Retail channels, or `Amazon 1P` and `Amazon 3P` — they are different sources. `Walmart Retail - US` and `Walmart Retail - Canada` are separate countries; combine them only when the user asks for all Walmart store sales. When the user just says "Amazon" or "Walmart", query every matching channel the tool offers and label each one.
 
@@ -259,23 +273,46 @@ Available sales channels: Amazon 3P, Shopify, TikTok, Walmart 3P. `Amazon 1P` an
 
 ### Inventory Metrics — `query_inventory_metrics`
 
-Current available stock. Use for "how many units are in stock" or "how many can we sell" questions, by sales channel, product, or variant. This is a **current snapshot of stock** (refreshed daily; retail channels reflect the latest weekly sheet), not a historical timeseries — there is no `date_range` filter, and the snapshot's as-of date is available as the `snapshot_date` dimension.
+Stock levels. Use for "how many units are in stock", "how many can we sell", and "how has stock changed" questions, by sales channel, product, or variant. The tool has three modes:
+
+| Mode | How to request it | Rows |
+|---|---|---|
+| **Current** (default) | No `date_range`, no time dimension | Each sales channel's latest day. Channels refresh on different schedules, so their latest days can differ (see below). |
+| **Daily** | The `date` dimension, with or without `date_range` | One row per day. Rows come back oldest first. If `limit` cuts the rows short, the oldest days are dropped and the latest are kept. Set a `date_range`, or a `limit` that fits (`days × other dimension values`). |
+| **Period** | The `week` (Monday start) or `month` dimension, or a `date_range` with no time dimension (the whole range is one period) | One row per period, calculated with `period_aggregation`. **Ask first (Step 2e).** |
+
+Units are a stock **level** on a date, not a flow. The tool sums them across products and channels within one date, never across dates. Never add rows from different dates together.
+
+**Period calculation** (`period_aggregation`, required in period mode and rejected otherwise): `start`, `end` or `average`. Each sales channel uses its own reported days in the period, because channels report on different schedules. For example, November `end` can be 24 Nov for `Amazon 3P` and `Shopify` but 21 Nov for `Amazon 1P`. `average` divides each channel's daily stock by the number of days that channel reported; a product with no row on a reported day counts as zero that day. A channel with no rows in a period has no row for it, which is not zero stock.
+
+Period rows include `first_date_used` and `last_date_used`: the days the value comes from (for `start` and `end`, both are the day used; when channels are combined in one row, they span the channels' days). Always report them, e.g. "Amazon 1P ending stock as of 21 Nov". A `date_range` also clips the first and last periods, so a week or month cut off by the range uses only its days inside the range; the dates show this.
 
 | Metric | Definition |
 |---|---|
-| `available_units` | Units in stock not yet committed to a customer order (the default and only metric). `Amazon 1P`: sellable on-hand units minus unfilled customer-ordered units. `Shopify`: Shopify's available quantity (on hand minus committed). Retail channels: the sheet's units available on hand. |
+| `available_units` | Units in stock not yet committed to a customer order (the default metric). `Amazon 1P`: sellable on-hand units minus unfilled customer-ordered units. `Shopify`: Shopify's available quantity (on hand minus committed). `Amazon 3P`: FBA fulfillable units (sellable and not reserved). Retail channels: the source's on-hand units, since they report no committed units. |
+| `on_hand_units` | Units physically in stock, including units already committed to orders. `Amazon 3P`: FBA fulfillable plus reserved units (reserved for customer orders, transfers between warehouses or warehouse processing). Equals `available_units` for the retail channels. |
 
 `available_units` **can be negative**. For `Amazon 1P` it means customers have ordered (or pre-ordered) more units than Amazon holds, i.e. a backorder; Amazon usually has a purchase order inbound. For `Shopify` it means a tracked item has been oversold. Report a negative value as a backorder or oversold quantity, never as negative stock. A channel or company total sums across variants, so negative variants reduce it; say so when a total includes them.
 
-**Dimensions:** `sales_channel`, `product_id`, `product_name`, `product_variant_id`, `product_variant_name`, `snapshot_date`
+**Dimensions:** `sales_channel`, `product_id`, `product_name`, `product_variant_id`, `product_variant_name`, and at most one time dimension: `date`, `week` or `month`
 
-Sales channels: `Amazon 1P` (Amazon Vendor Central inventory), `Shopify`, and the retail channels `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail`. Amazon 3P inventory is not available. Retail inventory comes from the company's Additional Inventory sheet and is a weekly snapshot, so its `snapshot_date` is the latest sheet date for that company and channel, not today. For retail rows `product_id` and `product_variant_id` are the sku and `product_name` / `product_variant_name` are null, so group retail stock by `product_id`.
+Sales channels: `Amazon 1P` (Amazon Vendor Central inventory), `Amazon 3P` (Seller Central FBA inventory for the US marketplace), `Shopify`, and the retail channels `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail`. For `Amazon 3P` rows `product_id` is the child ASIN and `product_variant_id` the seller sku. For retail rows `product_id` and `product_variant_id` are the sku and `product_name` / `product_variant_name` are null, so group retail stock by `product_id`.
 
-`Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail` stock is not necessarily current: it is the count as of the sheet's last update, which can be a week or more old. Whenever you report retail stock, include `snapshot_date` and say it is the last-updated date, not today. For a company's total stock, break the total out by `sales_channel` instead of giving one blended number, since retail stock comes from an older snapshot than `Amazon 1P` and `Shopify`.
+How each channel's dates work:
+
+- `Shopify`: each date is that day's closing stock (UTC). The latest date is yesterday, so current Shopify stock can be up to a day behind live stock. History starts when the daily snapshot began.
+- `Amazon 1P`: each date is an Amazon report date. Days Amazon did not report have no rows.
+- `Amazon 3P`: history starts on 26 Nov 2026. Amazon only sends a product when its stock changes, so each day shows the product's latest stock Amazon sent on or before that day. If Amazon stops syncing, the dates stop advancing rather than repeating stale stock.
+- Retail channels: the sheet reports one count a week. Each count is carried forward to the following days (up to 6) until the next count, so daily retail rows repeat the latest weekly count. If the sheet is late, the dates stop advancing rather than repeating stale stock.
+
+A product with no stock record on a day has no row that day; that is not the same as zero stock.
+
+In current mode, channels can be on different dates: retail stock is the latest weekly count, which can be a week or more old. For a company's total stock, break the total out by `sales_channel` instead of giving one blended number. Whenever you report retail stock, say it is the latest weekly count, not a live figure; to show its as-of date, run a daily query (`date` dimension) over the last two weeks and report each channel's latest `date`.
 
 **Additional filter** (unique to this tool):
 
-- `in_stock_only` — when true, only include variants with available_units > 0. To find out-of-stock or backordered items instead, group by `product_variant_name` and look for `available_units` of 0 or below.
+- `date_range` — `{ start, end }`, inclusive. Limits daily or period rows to those dates; with no time dimension, the whole range is one period (needs `period_aggregation`).
+- `in_stock_only` — when true, only include variant-days with available_units > 0 (excluded variant-days count as zero in an `average`). To find out-of-stock or backordered items instead, group by `product_variant_name` and look for `available_units` of 0 or below.
 
 ### Amazon Traffic Metrics — `query_amazon_traffic_metrics`
 
@@ -526,7 +563,7 @@ Use s3_csv as the output mode when you expect more than 40 rows of data, or when
 
 **Cohort analysis (order line only):** `days_since_first_order`, `weeks_since_first_order`, `months_since_first_order`
 
-**Inventory (`query_inventory_metrics` only):** `sales_channel`, `product_id`, `product_name`, `product_variant_id`, `product_variant_name`, `snapshot_date`
+**Inventory (`query_inventory_metrics` only):** `sales_channel`, `product_id`, `product_name`, `product_variant_id`, `product_variant_name`, `date`, `week`, `month`
 
 **Amazon traffic (`query_amazon_traffic_metrics` only):** date, week, month, sales_channel, marketplace_id, marketplace_name, parent_asin, parent_asin_name, child_asin, child_asin_name
 
@@ -632,6 +669,46 @@ query_inventory_metrics(query={
   filters: { company_id: 123, in_stock_only: true },
   dimensions: ["product_name", "product_variant_name"],
   metrics: ["available_units"]
+})
+```
+
+**Daily inventory history by sales channel:**
+```
+query_inventory_metrics(query={
+  filters: {
+    company_id: 123,
+    date_range: { start: "2026-11-01", end: "2026-11-14" }
+  },
+  dimensions: ["date", "sales_channel"],
+  metrics: ["available_units", "on_hand_units"]
+})
+```
+Report each date's level; never add the dates together.
+
+**Monthly ending inventory by sales channel** (after the user chose "ending" in Step 2e):
+```
+query_inventory_metrics(query={
+  filters: {
+    company_id: 123,
+    date_range: { start: "2026-09-01", end: "2026-11-30" }
+  },
+  dimensions: ["month", "sales_channel"],
+  metrics: ["available_units"],
+  period_aggregation: "end"
+})
+```
+Report each row with its `last_date_used`, e.g. "Amazon 1P: 157,769 units at the end of November (as of 21 Nov)".
+
+**Average inventory over a date range** (one period; after the user chose "average"):
+```
+query_inventory_metrics(query={
+  filters: {
+    company_id: 123,
+    date_range: { start: "2026-10-01", end: "2026-10-31" }
+  },
+  dimensions: ["sales_channel"],
+  metrics: ["available_units"],
+  period_aggregation: "average"
 })
 ```
 
