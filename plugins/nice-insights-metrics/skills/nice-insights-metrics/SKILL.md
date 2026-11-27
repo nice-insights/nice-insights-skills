@@ -1,7 +1,7 @@
 ---
 name: nice-insights-metrics
-description: MUST load before querying any Nice Insights ecommerce metrics MCP tool — ad, order, order line, inventory, product traffic, product review, cohort, cart funnel, timeseries, or email metrics. Covers ad spend, impressions, clicks, video views, CPM/CPC/CTR, CAC and blended CAC, gross/net sales (including manually supplied retail store sales), discounts, refunds, order and customer counts, contribution and acquisition margins, current and daily historical inventory, product page views and sessions, product reviews and average star rating, retention and LTV, Shopify checkout-funnel volumes, stage-advance rates, and overall conversion rate (sessions, carts, checkouts, orders), email profile counts, email-attributed sales, and email event volume. Before any order, order-line, or cohort query, ask whether to include or exclude refunds. Before any Amazon traffic query, ask whether to report by parent ASIN or child ASIN. Before any weekly, monthly or date-range inventory query, ask whether to report start, end or average inventory.
-metadata: { author: "nice-insights", version: "2.27" }
+description: MUST load before querying any Nice Insights ecommerce metrics MCP tool — ad, order, order line, inventory, product traffic, product review, subscription, cohort, cart funnel, timeseries, or email metrics. Covers ad spend, impressions, clicks, video views, CPM/CPC/CTR, CAC and blended CAC, gross/net sales (including manually supplied retail store sales), discounts, refunds, order and customer counts, contribution and acquisition margins, current and daily historical inventory, product page views and sessions, product reviews and average star rating, active / new / churned subscriptions and churn rate, retention and LTV, Shopify checkout-funnel volumes, stage-advance rates, and overall conversion rate (sessions, carts, checkouts, orders), email profile counts, email-attributed sales, and email event volume. Before any order, order-line, or cohort query, ask whether to include or exclude refunds. Before any Amazon traffic query, ask whether to report by parent ASIN or child ASIN. Before any weekly, monthly or date-range inventory query, ask whether to report start, end or average inventory.
+metadata: { author: "nice-insights", version: "2.28" }
 ---
 
 # Nice Insights Metrics
@@ -32,6 +32,10 @@ Use these tools to answer analytics questions about advertising performance, sal
 > result would exceed the limit. Inventory, cohort, and timeseries tools retain
 > their existing result shapes and behavior. `query_review_metrics` does not fill
 > periods: a period with no reviews is simply absent from its result.
+> `query_subscription_metrics` returns every week or month that overlaps its
+> required `date_range` (or one row spanning exactly `date_range` when `period`
+> is omitted) whenever any subscription matches the filters; see its section for
+> how zero and empty results are handled.
 
 ## Available Tools
 
@@ -44,6 +48,7 @@ Use these tools to answer analytics questions about advertising performance, sal
 | `query_inventory_metrics` | Available and on-hand inventory by sales channel, product, or variant: current stock by default, daily history, or start / end / average stock per week, month or date range |
 | `query_amazon_traffic_metrics` | Amazon product page views and sessions over time by sales channel, marketplace, parent ASIN, or child ASIN |
 | `query_review_metrics` | Product reviews — individual review title, text, and rating, or review counts and average star rating by product, review source, marketplace, rating, or submission period |
+| `query_subscription_metrics` | Subscription churn — subscriptions active at the start of the period, new and churned (cancelled) subscriptions, and churn rate per week, month, or any date range, by subscription category (e.g. meat / potato), product segment, current status, sales channel, product or variant; filterable by start or cancellation date |
 | `query_customer_cohort_metrics` | Cohort retention/LTV matrices — sales, contribution margin, order counts, per-customer variants, retention rate, per-period active customers/rate, orders per active customer, share reaching order N, days until the second order, and calendar-month activity |
 | `query_cart_metrics` | Shopify checkout funnel — session/cart/checkout/order volumes, the percentage of each stage that advances to the next, and the overall session→order conversion rate, optionally by device type |
 | `query_timeseries_metrics` | Blended customer acquisition cost (CAC) trends over time |
@@ -86,7 +91,7 @@ For cohort order, repeat, and per-period activity measures (`order_count`,
 
 **Note:** If you add `transaction_type` as a *dimension*, refund rows appear as separate rows rather than being filtered. Use this when the user wants orders and refunds broken out side by side.
 
-Skip this step for `query_ad_metrics`, `query_cart_metrics`, `query_timeseries_metrics`, `query_inventory_metrics`, `query_amazon_traffic_metrics`, `query_review_metrics`, `query_email_profile_metrics`, and `query_email_event_metrics` — they have no transaction type concept.
+Skip this step for `query_ad_metrics`, `query_cart_metrics`, `query_timeseries_metrics`, `query_inventory_metrics`, `query_amazon_traffic_metrics`, `query_review_metrics`, `query_subscription_metrics`, `query_email_profile_metrics`, and `query_email_event_metrics` — they have no transaction type concept.
 
 ---
 
@@ -139,6 +144,10 @@ can appear in both filtered results.
   AND, so contradictory choices (for example `is_subscription: true` plus
   `subscription_types: ["Non-subscription"]`) return no rows.
 
+These filters describe orders. For subscription counts and churn (how many
+subscriptions were active, started, or were cancelled), use
+`query_subscription_metrics` instead.
+
 For cohort metrics, these selections apply to both acquisition membership and
 observed activity. Transaction/refund selection and the age limit remain
 observation-only and do not change cohort denominators.
@@ -171,6 +180,7 @@ Use the definitions below to infer which metrics to request based on the user's 
 | `query_inventory_metrics` | `available_units` |
 | `query_amazon_traffic_metrics` | `page_views`, `sessions` |
 | `query_review_metrics` | `review_count`, `average_rating` — every metric this tool has |
+| `query_subscription_metrics` | `active_subscriptions`, `new_subscriptions`, `churned_subscriptions`, `churn_rate` — every metric this tool has |
 | `query_email_profile_metrics` | `profile_count`, `order_count`, `total_net_sales_mar` |
 | `query_email_event_metrics` | `total_event_count`, `unique_event_count` |
 
@@ -363,6 +373,40 @@ Omitting `metrics` returns both.
 - `product_names` and `product_ids` match exact values; there is no text search.
 
 **Ordering and limits:** `order_by` is a single `{ field, direction }` object (not a list) naming a selected dimension or metric. The default is the first selected time dimension ascending; otherwise `review_count` descending when it is selected, or the first selected metric descending when it is not. Every tool result is capped by `limit` (default 100, maximum 1,000) in both `inline` and `s3_csv` output modes — there is no pagination and no truncation warning. If `row_count` equals `limit`, assume the result is truncated: raise `limit` (up to 1,000) or narrow `date_range`, `ratings`, or product filters and run several queries.
+
+### Subscription Metrics — `query_subscription_metrics`
+
+Subscription counts and churn per week (Monday start), calendar month, or any date range, from each subscription's start and cancellation dates. Covers Seven Sons (company 16) Shopify subscriptions only; other companies return no rows. `date_range` is **required**. With `period` (`week` or `month`), every period that overlaps `date_range` is returned **in full** (a range of 2026-10-10 to 2026-10-20 with `period: "month"` returns all of October). **Omit `period`** for a single row covering exactly `date_range` — use this when the user gives a date range rather than asking for a weekly or monthly series.
+
+| Metric | Definition |
+|---|---|
+| `active_subscriptions` | Subscriptions active at the **start** of the period (the Monday of a week, the 1st of a month, or `date_range.start` with no `period`): started before that day and not cancelled before it. A subscription started on the first day counts as new, not active. |
+| `new_subscriptions` | Subscriptions started within the period. |
+| `churned_subscriptions` | Subscriptions cancelled within the period, including ones that also started in it. |
+| `churn_rate` | The share of `active_subscriptions` cancelled within the period, as a fraction (0.055 = 5.5%). Only the starting group counts, so a subscription started and cancelled in the same period is in `churned_subscriptions` but not in `churn_rate`, and `churn_rate` can be lower than `churned_subscriptions / active_subscriptions`. Always between 0 and 1; `null` only when no subscription was active at the start. |
+
+The periods chain: next period's `active_subscriptions` = `active_subscriptions` + `new_subscriptions` − `churned_subscriptions`.
+
+Every row also returns `period_start` and `is_complete_period`. `is_complete_period` is `false` for the current, unfinished week or month (judged on today's UTC date): its churn and new counts are partial, so say so or leave that period out.
+
+**Dimensions:** `company_id`, `sales_channel_name`, `subscription_created_date`, `subscription_cancelled_date`, `subscription_current_status`, `segment_1`–`segment_6`, `product_id`, `product_name`, `product_variant_id`, `product_variant_name`, `sku`
+
+**Filters:** `sales_channel_names`, `subscription_created_date_range`, `subscription_cancelled_date_range`, `subscription_current_statuses`, `segment_1`–`segment_6`, `product_ids`, `product_variant_ids`, `product_names`, `product_variant_names`, `skus`
+
+- **Segments are product segments** of each subscription's current items, numbered like the order-line segments (only the segments that come from the product; order- and customer-based segments are `null`). A subscription counts in every segment its products fall in, so **segment rows overlap and do not sum to the total**. For Seven Sons: `segment_3` = product subcategory, `segment_4` = product category (e.g. `Beef`, `Chicken`), and **`segment_6` is the subscription product category**, e.g. `meat` or `potato` (the same values as `segment_6` on orders). `segment_6` is the exception: it belongs to the subscription, so its rows do not overlap and sum to the total.
+- `sales_channel_name` is `Shopify` for every Seven Sons subscription. Seven Sons has no product variants: `product_variant_id` equals `product_id` and `product_variant_name` is `null`.
+- `subscription_created_date` / `subscription_cancelled_date` break results down by the date each subscription started / was cancelled (one row per date; `subscription_cancelled_date` is `null` for subscriptions not cancelled). Combined with `period` they produce many rows, so prefer one row with no `period`, or raise `limit`.
+- `subscription_created_date_range` / `subscription_cancelled_date_range` (`{ start, end }`, inclusive) keep only subscriptions started / cancelled in that window, independently of `date_range`. A cancellation-date filter excludes subscriptions that have not been cancelled. Use them for questions like "subscribers who signed up 1–7 Oct".
+- **`subscription_current_status` (`ACTIVE`, `PAUSED`, `CANCELLED`) is the status today**, not during the period — the source keeps no status history. A subscription active in a past period that has since been cancelled shows as `CANCELLED`. Use it for current snapshots (for example "how many are paused now": `subscription_current_statuses: ["PAUSED"]` with today as `date_range`), not to describe past periods. Such a snapshot is `active_subscriptions` at the **start of today**: a subscription started today is in `new_subscriptions`, not `active_subscriptions`, so add the two for an exact count right now, and say the figure is as of the last daily data refresh; for past activity use `active_subscriptions` and `churned_subscriptions`.
+- Counts are **subscriptions, not customers.** A customer who cancels and later subscribes again has two subscriptions: one churned, one new.
+- **Paused subscriptions count as active**; pausing is not churn.
+- **Product and segment breakdowns use each subscription's current items**, not what it held on past dates. A subscription counts once in every product it holds, so product rows overlap and do not sum to the total. Product rows include one-off add-on and promo items as well as the recurring ones.
+- **Treat product-level and product-segment churn as a lower bound.** Cancelled subscriptions may have had items removed before or at cancellation, so a product's or product segment's `churned_subscriptions` can undercount. Seven Sons `segment_6` is unaffected: it belongs to the subscription, not its items. Say so when reporting churn by product, SKU or `segment_1`–`segment_5`.
+- With no dimensions, every period is returned, zeros included, as long as at least one subscription matches the filters. With a dimension, a dimension value with no active, new or churned subscription in a period is left out of that period.
+- **An empty result (`row_count: 0`) means no subscription matched**: a company other than Seven Sons, a segment value, product name, or SKU that does not exist, or a start / cancellation date window with no subscriptions. It is not zero churn. Check the filter values before reporting.
+- Analyse from 2025-01-01 onward.
+
+**Ordering and limits:** `order_by` is a single `{ field, direction }` object naming `period_start` or a selected dimension or metric; the default is `period_start` ascending. `limit` defaults to 100 (maximum 1,000). The query **errors instead of truncating** when the result has more rows than `limit`: raise `limit`, use `month` instead of `week`, narrow `date_range`, or filter products.
 
 ### Customer Cohort Metrics — `query_customer_cohort_metrics`
 
@@ -569,6 +613,8 @@ Use s3_csv as the output mode when you expect more than 40 rows of data, or when
 
 **Reviews (`query_review_metrics` only):** date, week, month, review_source, sales_channel_name, review_id, product_id, product_name, title, review_text, rating
 
+**Subscriptions (`query_subscription_metrics` only):** company_id, sales_channel_name, subscription_created_date, subscription_cancelled_date, subscription_current_status, segment_1–segment_6, product_id, product_name, product_variant_id, product_variant_name, sku (`period_start` and `is_complete_period` are always returned)
+
 **Email profile:** `profile_created_date`, `week`, `month`, `profile_status`, `profile_creation_type`, `profile_creation_flow_or_list`, `first_order_date`, `first_order_week`, `first_order_month`, `days_from_creation_to_first_order`, `weeks_from_creation_to_order_date`, `months_from_creation_to_order_date`
 
 **Note on `first_order_date`, `first_order_week`, `first_order_month`:** the date of the profile's linked Shopify customer's first order, or its Monday-start week / calendar month. With a `first_order_date_range` that does not start on a Monday / the 1st or end on a Sunday / month end, the first and last `first_order_week` / `first_order_month` buckets are partial: they hold only the in-range days. Use `first_order_week` or `first_order_month` rather than summing daily `first_order_date` rows — `profile_count` is distinct within each row, so summing daily rows double counts. Profiles that have never ordered have no value and are grouped into a row whose value is the literal string `None`. `date_range` still filters on `profile_created_date`. A profile linked to several Shopify customers can appear under more than one `first_order_date`, so every metric (`profile_count`, `order_count`, `conversion_rate`, `average_net_sales_mar`, and so on) can count that profile in more than one row, and values summed or re-derived across rows can slightly exceed the ungrouped total. Combining `first_order_date` (or `first_order_week`/`first_order_month`) with `profile_created_date`, `week`, or `month` and a `date_range` returns every period paired with every observed first order date (see **Complete calendar series** above) and the query fails when that exceeds `limit` (max 1000). Use the first order dimensions without a profile-created period dimension, or keep the `date_range` short.
@@ -755,6 +801,64 @@ query_review_metrics(query={
 ```
 
 If `row_count` comes back as 1,000, split the `date_range` and query again.
+
+**Active and churned subscriptions in October 2026, by category (e.g. meat vs potato; `segment_6`):**
+```
+query_subscription_metrics(query={
+  filters: { company_id: 16 },
+  date_range: { start: "2026-10-01", end: "2026-10-31" },
+  period: "month",
+  dimensions: ["segment_6"]
+})
+```
+
+**Weekly churn for one category:**
+```
+query_subscription_metrics(query={
+  filters: { company_id: 16, segment_6: ["meat"] },
+  date_range: { start: "2026-09-01", end: "2026-11-22" },
+  period: "week",
+  metrics: ["active_subscriptions", "churned_subscriptions", "churn_rate"]
+})
+```
+
+**Currently active subscribers who signed up 1–7 Oct 2026 (one row, no period):**
+```
+query_subscription_metrics(query={
+  filters: {
+    company_id: 16,
+    subscription_created_date_range: { start: "2026-10-01", end: "2026-10-07" },
+    subscription_current_statuses: ["ACTIVE"]
+  },
+  date_range: { start: "2026-11-23", end: "2026-11-23" },
+  metrics: ["active_subscriptions"]
+})
+```
+
+**Cancellations per day in the first week of November 2026 (one row per cancellation date):**
+```
+query_subscription_metrics(query={
+  filters: {
+    company_id: 16,
+    subscription_cancelled_date_range: { start: "2026-11-01", end: "2026-11-07" }
+  },
+  date_range: { start: "2026-11-01", end: "2026-11-07" },
+  dimensions: ["subscription_cancelled_date"],
+  metrics: ["churned_subscriptions"]
+})
+```
+
+**Monthly churn by product (product rows overlap):**
+```
+query_subscription_metrics(query={
+  filters: { company_id: 16 },
+  date_range: { start: "2026-07-01", end: "2026-10-31" },
+  period: "month",
+  dimensions: ["product_name"],
+  order_by: { field: "churned_subscriptions", direction: "desc" },
+  limit: 1000
+})
+```
 
 **Monthly cumulative LTV by customer cohort:**
 ```
