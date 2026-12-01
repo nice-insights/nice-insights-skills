@@ -1,7 +1,7 @@
 ---
 name: nice-insights-metrics
 description: MUST load before querying any Nice Insights ecommerce metrics MCP tool — ad, order, order line, inventory, product traffic, product review, subscription, cohort, cart funnel, timeseries, or email metrics. Covers ad spend, impressions, clicks, video views, CPM/CPC/CTR, CAC and blended CAC, gross/net sales (including manually supplied retail store sales), discounts, refunds, order and customer counts, contribution and acquisition margins, current and daily historical inventory, product page views and sessions, product reviews and average star rating, active / new / churned subscriptions and churn rate, retention and LTV, Shopify checkout-funnel volumes, stage-advance rates, and overall conversion rate (sessions, carts, checkouts, orders), email profile counts, email-attributed sales, and email event volume. Before any order, order-line, or cohort query, ask whether to include or exclude refunds. Before any Amazon traffic query, ask whether to report by parent ASIN or child ASIN. Before any weekly, monthly or date-range inventory query, ask whether to report start, end or average inventory.
-metadata: { author: "nice-insights", version: "2.28" }
+metadata: { author: "nice-insights", version: "2.29" }
 ---
 
 # Nice Insights Metrics
@@ -196,9 +196,10 @@ Every other tool requires explicit metric selection and returns no metric column
 | `Walmart Retail - US` | Walmart US store (POS) sales from Additional Sales | No — units and net sales only |
 | `Walmart Retail - Canada` | Walmart Canada store (POS) sales from Additional Sales | No — units and net sales only |
 | `Target Retail` | Target store (POS) sales from Additional Sales | No — units and net sales only |
+| `Fred Meyer`, `Home Depot`, `Kohls.com`, `Kroger`, `Lowe's`, `Meijer`, `Menards` | Store (POS) sales at each named retailer from Additional Sales | No — units and net sales only |
 | `Shopify`, `TikTok` | Direct-to-consumer storefronts | Yes |
 
-In `query_inventory_metrics`, `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail` are the same retail (POS) channels; that tool returns their available stock from the Additional Inventory sheet. Its `Amazon 3P` channel is Seller Central FBA stock in US warehouses.
+In `query_inventory_metrics`, `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail` are the same retail (POS) channels; that tool returns their available stock from the Additional Inventory sheet. The other retail channels have sales only, no inventory. Its `Amazon 3P` channel is Seller Central FBA stock in US warehouses.
 
 Never merge `Walmart 3P` with the Walmart Retail channels, or `Amazon 1P` and `Amazon 3P` — they are different sources. `Walmart Retail - US` and `Walmart Retail - Canada` are separate countries; combine them only when the user asks for all Walmart store sales. When the user just says "Amazon" or "Walmart", query every matching channel the tool offers and label each one.
 
@@ -238,14 +239,14 @@ Product-level sales data. Use for revenue, discounts, refunds, units, and produc
 | `average_order_value` | Average net sales per order. Only rows with an `order_id` contribute to the numerator and the denominator, so channels without order-level data (`Amazon 1P` and the retail channels) don't affect AOV (context-dependent — see note below) |
 | `average_unit_price` | Average net sales per unit (context-dependent — see note below). Includes `Amazon 1P` and retail channel rows, which do report units and net sales |
 
-Available sales channels: Amazon 1P, Amazon 3P, Shopify, TikTok, Walmart 3P, Walmart Retail - US, Walmart Retail - Canada, Target Retail (see **Sales channel names** above). See **Walmart 3P limitations** and **Channels without order-level data** below before reporting figures for those channels.
+Available sales channels: Amazon 1P, Amazon 3P, Shopify, TikTok, Walmart 3P, Walmart Retail - US, Walmart Retail - Canada, Target Retail, Fred Meyer, Home Depot, Kohls.com, Kroger, Lowe's, Meijer, Menards (see **Sales channel names** above). See **Walmart 3P limitations** and **Channels without order-level data** below before reporting figures for those channels.
 
 **Channels without order-level data** (`query_order_line_metrics`, companies 71, 72 and 73):
 
 These companies' order lines include channels that report **units and net sales only, with no individual orders**:
 
 - **`Amazon 1P`** — Amazon Vendor Central (one row per product per day).
-- **`Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail`** — retail store sales from the company's manually supplied Additional Sales sheet.
+- **`Walmart Retail - US`, `Walmart Retail - Canada`, `Target Retail`, `Fred Meyer`, `Home Depot`, `Kohls.com`, `Kroger`, `Lowe's`, `Meijer`, and `Menards`** — retail store sales from the company's manually supplied Additional Sales sheet.
 
 For these rows `order_id`, `customer_id`, `order_sequence`, first-order and days/weeks/months-since-first-order fields, and subscription fields are null. Consequences:
 
@@ -256,7 +257,7 @@ For these rows `order_id`, `customer_id`, `order_sequence`, first-order and days
 - **Filters and dimensions that drop or bucket these rows:** `order_sequences`, `customer_ids`, `max_days_since_first_order`, and subscription-type values `First`, `Recurring`, or `Unknown` exclude them. `is_subscription: false` and `subscription_types: ["Non-subscription"]` include them because their flag is null; `is_subscription: true` excludes them. `date_column` = `revenue_recognition_date` or `first_order_date` excludes them (use the default `order_date`). Grouping by `order_id`, `customer_id`, `order_sequence` or the since-first-order dimensions puts them in a null group — label it "not available", not as a real order or customer. `Amazon 1P` rows have no `sku`, so `skus` filters exclude them; use `product_names` instead.
 - **`customer_type` on `Amazon 1P` rows is inferred from the product**, not from customer history: refill and replacement products are `Repeat`, everything else is `New`. Do not present it as measured new-vs-repeat customers. Retail channel rows have no `customer_type`, so a `customer_types` filter excludes them.
 - **Not in other order tools:** these rows are not in `query_order_metrics` or `query_customer_cohort_metrics`. Use `query_order_line_metrics` for total net sales and units across all channels.
-- **Additional Sales are only available here.** The retail channels are the company's manually supplied Additional Sales; there is no separate Additional Sales tool. Filter `sales_channels` to `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail` to report them alone.
+- **Additional Sales are only available here.** The retail channels are the company's manually supplied Additional Sales; there is no separate Additional Sales tool. Filter `sales_channels` to the retail channels (`Walmart Retail - US`, `Walmart Retail - Canada`, `Target Retail`, `Fred Meyer`, `Home Depot`, `Kohls.com`, `Kroger`, `Lowe's`, `Meijer`, `Menards`) to report them alone.
 
 ### Order Metrics — `query_order_metrics`
 
@@ -707,7 +708,7 @@ query_order_line_metrics(query={
   metrics: ["net_sales", "unit_count", "order_count", "average_order_value"]
 })
 ```
-`Amazon 1P`, `Walmart Retail - US`, `Walmart Retail - Canada` and `Target Retail` return net sales and units with `order_count` 0 and a null `average_order_value`. Report their order count and AOV as "not available (source has no order-level data)", and state that the company-wide order count and AOV cover only the channels with orders (`Shopify`, `TikTok`, `Walmart 3P`).
+`Amazon 1P` and the retail channels (`Walmart Retail - US`, `Walmart Retail - Canada`, `Target Retail`, `Fred Meyer`, `Home Depot`, `Kohls.com`, `Kroger`, `Lowe's`, `Meijer`, `Menards`) return net sales and units with `order_count` 0 and a null `average_order_value`. Report their order count and AOV as "not available (source has no order-level data)", and state that the company-wide order count and AOV cover only the channels with orders (`Shopify`, `TikTok`, `Walmart 3P`).
 
 **Current available inventory by product variant:**
 ```
