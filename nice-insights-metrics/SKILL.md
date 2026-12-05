@@ -1,7 +1,7 @@
 ---
 name: nice-insights-metrics
 description: MUST load before querying any Nice Insights ecommerce metrics MCP tool — ad, order, order line, inventory, product traffic, product review, subscription, cohort, cart funnel, timeseries, or email metrics. Covers ad spend, impressions, clicks, video views, CPM/CPC/CTR, CAC and blended CAC, gross/net sales (including manually supplied retail store sales), discounts, refunds, order and customer counts, contribution and acquisition margins, current and daily historical inventory, product page views and sessions, product reviews and average star rating, active / new / churned subscriptions and churn rate, retention and LTV, Shopify checkout-funnel volumes, stage-advance rates, and overall conversion rate (sessions, carts, checkouts, orders), email profile counts, email-attributed sales, and email event volume. Before any order, order-line, or cohort query, ask whether to include or exclude refunds. Before any Amazon traffic query, ask whether to report by parent ASIN or child ASIN. Before any weekly, monthly or date-range inventory query, ask whether to report start, end or average inventory.
-metadata: { author: "nice-insights", version: "2.29" }
+metadata: { author: "nice-insights", version: "2.30" }
 ---
 
 # Nice Insights Metrics
@@ -48,7 +48,7 @@ Use these tools to answer analytics questions about advertising performance, sal
 | `query_inventory_metrics` | Available and on-hand inventory by sales channel, product, or variant: current stock by default, daily history, or start / end / average stock per week, month or date range |
 | `query_amazon_traffic_metrics` | Amazon product page views and sessions over time by sales channel, marketplace, parent ASIN, or child ASIN |
 | `query_review_metrics` | Product reviews — individual review title, text, and rating, or review counts and average star rating by product, review source, marketplace, rating, or submission period |
-| `query_subscription_metrics` | Subscription churn — subscriptions active at the start of the period, new and churned (cancelled) subscriptions, and churn rate per week, month, or any date range, by subscription category (e.g. meat / potato), product segment, current status, sales channel, product or variant; filterable by start or cancellation date |
+| `query_subscription_metrics` | Subscription churn — subscriptions active at the start of the period, new and churned (cancelled) subscriptions, and churn rate per week, month, or any date range, by subscription category, product segment, current status, sales channel, product or variant; filterable by start or cancellation date |
 | `query_customer_cohort_metrics` | Cohort retention/LTV matrices — sales, contribution margin, order counts, per-customer variants, retention rate, per-period active customers/rate, orders per active customer, share reaching order N, days until the second order, and calendar-month activity |
 | `query_cart_metrics` | Shopify checkout funnel — session/cart/checkout/order volumes, the percentage of each stage that advances to the next, and the overall session→order conversion rate, optionally by device type |
 | `query_timeseries_metrics` | Blended customer acquisition cost (CAC) trends over time |
@@ -250,7 +250,7 @@ These companies' order lines include channels that report **units and net sales 
 
 For these rows `order_id`, `customer_id`, `order_sequence`, first-order and days/weeks/months-since-first-order fields, and subscription fields are null. Consequences:
 
-- **Order-level metrics are not available, not zero.** `order_count`, `customer_count` and `average_order_value` come back as 0 or null when only these channels are selected — that means the source has no order records, **not** that there were zero customer orders. Example: "Amazon 1P generated $50,000 in net sales and 2,000 units. Order count and AOV are not available for Amazon 1P because Vendor Central does not report individual orders." Never write "0 orders" or "no orders" for these channels.
+- **Order-level metrics are not available, not zero.** `order_count`, `customer_count` and `average_order_value` come back as 0 or null when only these channels are selected — that means the source has no order records, **not** that there were zero customer orders. Example: "Amazon 1P generated <net_sales> in net sales and <unit_count> units. Order count and AOV are not available for Amazon 1P because Vendor Central does not report individual orders." Never write "0 orders" or "no orders" for these channels.
 - **Whenever an answer for company 71, 72 or 73 involves order counts, AOV, customers, order sequence, or new-vs-repeat behaviour**, say that those figures cover only channels with order-level data (`Shopify`, `TikTok`, `Walmart 3P`) and that `Amazon 1P` and retail channel volume is excluded from them. Report those channels' `net_sales` and `unit_count` separately. Do not divide total net sales by `order_count` yourself — use `average_order_value`, which already excludes rows without an order.
 - **Populated measures:** only `net_sales` and `unit_count`. For `Amazon 1P`, `gross_sales`, `total_discount`, `total_refunds`, `shipping_price` and `cogs` are 0 because the source does not report them — do not report Amazon 1P gross sales, discounts, refunds or margins, and expect `gross_sales` < `net_sales` whenever Amazon 1P rows are included.
 - **Retail channel figures are allocated, not observed per day.** Each Additional Sales sheet row covers an inclusive start/end date range, and its `net_sales` and `unit_count` are spread evenly across every day in that range. A daily or weekly breakdown, or a date range that covers only part of a source period, therefore returns an allocated share, not sales measured on those dates, and daily values can be fractional. Do not present day-to-day or week-to-week movement in these channels as retailer performance; prefer totals over whole source periods. `net_sales` is in the company's reporting currency. `unit_count` is the quantity purchased as the company reports it, not individual items in a multipack (3 of a 6-count SKU is 3, not 18).
@@ -377,7 +377,7 @@ Omitting `metrics` returns both.
 
 ### Subscription Metrics — `query_subscription_metrics`
 
-Subscription counts and churn per week (Monday start), calendar month, or any date range, from each subscription's start and cancellation dates. Covers Seven Sons (company 16) Shopify subscriptions only; other companies return no rows. `date_range` is **required**. With `period` (`week` or `month`), every period that overlaps `date_range` is returned **in full** (a range of 2026-10-10 to 2026-10-20 with `period: "month"` returns all of October). **Omit `period`** for a single row covering exactly `date_range` — use this when the user gives a date range rather than asking for a weekly or monthly series.
+Subscription counts and churn per week (Monday start), calendar month, or any date range, from each subscription's start and cancellation dates. Covers company 16 Shopify subscriptions only; other companies return no rows. `date_range` is **required**. With `period` (`week` or `month`), every period that overlaps `date_range` is returned **in full** (a range of 2026-10-10 to 2026-10-20 with `period: "month"` returns all of October). **Omit `period`** for a single row covering exactly `date_range` — use this when the user gives a date range rather than asking for a weekly or monthly series.
 
 | Metric | Definition |
 |---|---|
@@ -394,17 +394,17 @@ Every row also returns `period_start` and `is_complete_period`. `is_complete_per
 
 **Filters:** `sales_channel_names`, `subscription_created_date_range`, `subscription_cancelled_date_range`, `subscription_current_statuses`, `segment_1`–`segment_6`, `product_ids`, `product_variant_ids`, `product_names`, `product_variant_names`, `skus`
 
-- **Segments are product segments** of each subscription's current items, numbered like the order-line segments (only the segments that come from the product; order- and customer-based segments are `null`). A subscription counts in every segment its products fall in, so **segment rows overlap and do not sum to the total**. For Seven Sons: `segment_3` = product subcategory, `segment_4` = product category (e.g. `Beef`, `Chicken`), and **`segment_6` is the subscription product category**, e.g. `meat` or `potato` (the same values as `segment_6` on orders). `segment_6` is the exception: it belongs to the subscription, so its rows do not overlap and sum to the total.
-- `sales_channel_name` is `Shopify` for every Seven Sons subscription. Seven Sons has no product variants: `product_variant_id` equals `product_id` and `product_variant_name` is `null`.
+- **Segments are product segments** of each subscription's current items, numbered like the order-line segments (only the segments that come from the product; order- and customer-based segments are `null`). A subscription counts in every segment its products fall in, so **segment rows overlap and do not sum to the total**. For company 16: `segment_3` = product subcategory, `segment_4` = product category, and **`segment_6` is the subscription product category** (the same values as `segment_6` on orders). `segment_6` is the exception: it belongs to the subscription, so its rows do not overlap and sum to the total.
+- `sales_channel_name` is `Shopify` for every company 16 subscription. Company 16 has no product variants: `product_variant_id` equals `product_id` and `product_variant_name` is `null`.
 - `subscription_created_date` / `subscription_cancelled_date` break results down by the date each subscription started / was cancelled (one row per date; `subscription_cancelled_date` is `null` for subscriptions not cancelled). Combined with `period` they produce many rows, so prefer one row with no `period`, or raise `limit`.
 - `subscription_created_date_range` / `subscription_cancelled_date_range` (`{ start, end }`, inclusive) keep only subscriptions started / cancelled in that window, independently of `date_range`. A cancellation-date filter excludes subscriptions that have not been cancelled. Use them for questions like "subscribers who signed up 1–7 Oct".
 - **`subscription_current_status` (`ACTIVE`, `PAUSED`, `CANCELLED`) is the status today**, not during the period — the source keeps no status history. A subscription active in a past period that has since been cancelled shows as `CANCELLED`. Use it for current snapshots (for example "how many are paused now": `subscription_current_statuses: ["PAUSED"]` with today as `date_range`), not to describe past periods. Such a snapshot is `active_subscriptions` at the **start of today**: a subscription started today is in `new_subscriptions`, not `active_subscriptions`, so add the two for an exact count right now, and say the figure is as of the last daily data refresh; for past activity use `active_subscriptions` and `churned_subscriptions`.
 - Counts are **subscriptions, not customers.** A customer who cancels and later subscribes again has two subscriptions: one churned, one new.
 - **Paused subscriptions count as active**; pausing is not churn.
 - **Product and segment breakdowns use each subscription's current items**, not what it held on past dates. A subscription counts once in every product it holds, so product rows overlap and do not sum to the total. Product rows include one-off add-on and promo items as well as the recurring ones.
-- **Treat product-level and product-segment churn as a lower bound.** Cancelled subscriptions may have had items removed before or at cancellation, so a product's or product segment's `churned_subscriptions` can undercount. Seven Sons `segment_6` is unaffected: it belongs to the subscription, not its items. Say so when reporting churn by product, SKU or `segment_1`–`segment_5`.
+- **Treat product-level and product-segment churn as a lower bound.** Cancelled subscriptions may have had items removed before or at cancellation, so a product's or product segment's `churned_subscriptions` can undercount. Company 16's `segment_6` is unaffected: it belongs to the subscription, not its items. Say so when reporting churn by product, SKU or `segment_1`–`segment_5`.
 - With no dimensions, every period is returned, zeros included, as long as at least one subscription matches the filters. With a dimension, a dimension value with no active, new or churned subscription in a period is left out of that period.
-- **An empty result (`row_count: 0`) means no subscription matched**: a company other than Seven Sons, a segment value, product name, or SKU that does not exist, or a start / cancellation date window with no subscriptions. It is not zero churn. Check the filter values before reporting.
+- **An empty result (`row_count: 0`) means no subscription matched**: a company other than company 16, a segment value, product name, or SKU that does not exist, or a start / cancellation date window with no subscriptions. It is not zero churn. Check the filter values before reporting.
 - Analyse from 2025-01-01 onward.
 
 **Ordering and limits:** `order_by` is a single `{ field, direction }` object naming `period_start` or a selected dimension or metric; the default is `period_start` ascending. `limit` defaults to 100 (maximum 1,000). The query **errors instead of truncating** when the result has more rows than `limit`: raise `limit`, use `month` instead of `week`, narrow `date_range`, or filter products.
@@ -744,7 +744,7 @@ query_inventory_metrics(query={
   period_aggregation: "end"
 })
 ```
-Report each row with its `last_date_used`, e.g. "Amazon 1P: 157,769 units at the end of November (as of 21 Nov)".
+Report each row with its `last_date_used`, e.g. "Amazon 1P: <units> units at the end of November (as of <last_date_used>)".
 
 **Average inventory over a date range** (one period; after the user chose "average"):
 ```
@@ -803,7 +803,7 @@ query_review_metrics(query={
 
 If `row_count` comes back as 1,000, split the `date_range` and query again.
 
-**Active and churned subscriptions in October 2026, by category (e.g. meat vs potato; `segment_6`):**
+**Active and churned subscriptions in October 2026, by subscription product category (`segment_6`):**
 ```
 query_subscription_metrics(query={
   filters: { company_id: 16 },
@@ -816,7 +816,7 @@ query_subscription_metrics(query={
 **Weekly churn for one category:**
 ```
 query_subscription_metrics(query={
-  filters: { company_id: 16, segment_6: ["meat"] },
+  filters: { company_id: 16, segment_6: ["<segment_6 value>"] },
   date_range: { start: "2026-09-01", end: "2026-11-22" },
   period: "week",
   metrics: ["active_subscriptions", "churned_subscriptions", "churn_rate"]

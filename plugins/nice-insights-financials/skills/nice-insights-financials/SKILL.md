@@ -1,7 +1,7 @@
 ---
 name: nice-insights-financials
 description: MUST load before querying the Nice Insights monthly financial metrics MCP tools. Covers scenario-safe Actuals, budget, and forecast aggregations and pairwise comparisons across financial statement and account hierarchy fields.
-metadata: { author: "nice-insights", version: "1.7" }
+metadata: { author: "nice-insights", version: "1.8" }
 ---
 
 # Nice Insights Financials
@@ -82,13 +82,13 @@ filters: { ..., line_item_types: ["Calculation"], account_line_items: ["Net Inco
 
 Only some companies publish `Calculation` rows. For every other company, a `line_item_types: ["Calculation"]` query returns no rows, and that is not an error: for those companies the sections **do** add up, so compute the figure yourself with the formula in the next section. Never present a computed total as the company's Net Income when a stated one is available.
 
-Coverage can also differ **by scenario** within one company. Hydroviv publishes `Calculation` rows for Actuals and Budget only (its Budget has no `Amortization` or `Reported EBITDA` row); its forecasts (`F1`, `F2`) have detail lines only. So a `Calculation` comparison of Actuals against `F2` returns an Actuals side and nothing for the forecast. That is a gap in the source statements, not a zero. Compute the forecast figure with the formula and say that it is computed.
+Coverage can also differ **by scenario** within one company. Company 2 publishes `Calculation` rows for Actuals and Budget only (its Budget has no `Amortization` or `Reported EBITDA` row); its forecasts (`F1`, `F2`) have detail lines only. So a `Calculation` comparison of Actuals against `F2` returns an Actuals side and nothing for the forecast. That is a gap in the source statements, not a zero. Compute the forecast figure with the formula and say that it is computed.
 
 `Calculation` rows have a `null` `parent_account_category` — they belong to no single section. **Requesting both classes at once requires `line_item_type` in `dimensions`**, so the two never land in the same bucket. This is enforced: a mixed-class query without that dimension is rejected rather than answered, the same way a query without an exact scenario must group by `scenario_type` and `scenario_name`.
 
 ## Computing Net Income when it is not stated
 
-**Expenses are stored as positive numbers.** `amount` is exactly the figure the source statement prints, and the statement prints a $469,258 cost as `469,258`, not `-469,258`. The sign is not in the data — it is carried by the **category**: `Net Sales` is money in, every other `parent_account_category` is money out.
+**Expenses are stored as positive numbers.** `amount` is exactly the figure the source statement prints, and a cost the statement prints as `X` is stored as `X`, not `-X`. The sign is not in the data — it is carried by the **category**: `Net Sales` is money in, every other `parent_account_category` is money out.
 
 So an unfiltered `SUM(amount)` **adds revenue and expenses together**. It is not Net Income, not an approximation of it, and it lands in a plausible-looking range, so nothing about the result will look wrong. Never report one as a bottom line.
 
@@ -113,10 +113,10 @@ query_monthly_financial_metrics(query={
 })
 ```
 
-Worked example — company 2, 2025-01. Net Sales `1,348,281`; Selling General and Administrative `610,154`; Cost of Sales `469,258`; Depreciation Total `499`; every other category `0`.
+Worked example — one company, one month, where only these categories have rows: Net Sales `NS`; Selling General and Administrative `SGA`; Cost of Sales `COS`; Depreciation Total `DEP`; every other category `0`.
 
-- Correct: `1,348,281 - 610,154 - 469,258 - 499` = **268,370**
-- Summing the detail lines instead: `2,428,192` — roughly 9x too high, and the error is silent.
+- Correct: `NS - SGA - COS - DEP`
+- Summing the detail lines instead: `NS + SGA + COS + DEP` — the expenses are added to revenue instead of subtracted, so the result is far too high, and the error is silent.
 
 The same rule applies to any cross-category figure (both EBITDAs, Operating Income): it must be built from category subtotals with explicit signs, never from a single `SUM`.
 
