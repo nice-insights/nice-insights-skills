@@ -1,7 +1,7 @@
 ---
 name: nice-insights-metrics
 description: MUST load before querying any Nice Insights ecommerce metrics MCP tool — ad, order, order line, inventory, product traffic, product review, subscription, cohort, cart funnel, timeseries, or email metrics. Covers ad spend, impressions, clicks, video views, CPM/CPC/CTR, CAC and blended CAC, gross/net sales (including manually supplied retail store sales), discounts, refunds, order and customer counts, contribution and acquisition margins, current and daily historical inventory, product page views and sessions, product reviews and average star rating, active / new / churned subscriptions and churn rate, retention and LTV, Shopify checkout-funnel volumes, stage-advance rates, and overall conversion rate (sessions, carts, checkouts, orders), email profile counts, email-attributed sales, and email event volume. Before any order, order-line, or cohort query, ask whether to include or exclude refunds. Before any Amazon traffic query, ask whether to report by parent ASIN or child ASIN. Before any weekly, monthly or date-range inventory query, ask whether to report start, end or average inventory.
-metadata: { author: "nice-insights", version: "2.30" }
+metadata: { author: "nice-insights", version: "2.31" }
 ---
 
 # Nice Insights Metrics
@@ -190,7 +190,7 @@ Every other tool requires explicit metric selection and returns no metric column
 
 | Channel | Meaning | Order-level data? |
 |---|---|---|
-| `Amazon 1P` | Amazon Vendor Central (first party) — companies 71, 72 and 73 | No — units and net sales only |
+| `Amazon 1P` | Amazon Vendor Central (first party) — companies 71, 72, 73, 77 and 78 | No — units and net sales only |
 | `Amazon 3P` | Amazon Seller Central marketplace (third party) — every other company | Yes |
 | `Walmart 3P` | Walmart.com marketplace orders (third party) | Yes, but no customer identifier — see **Walmart 3P limitations** |
 | `Walmart Retail - US` | Walmart US store (POS) sales from Additional Sales | No — units and net sales only |
@@ -217,7 +217,7 @@ Never merge `Walmart 3P` with the Walmart Retail channels, or `Amazon 1P` and `A
 
 Available channels: Additional Ad Spend, Tatari TV, Tiktok, Amazon 1P, Amazon 3P, AppLovin, Google, Meta, Reddit, Snapchat, Walmart 3P.
 
-Amazon Ads are `Amazon 1P` for the Amazon Vendor Central companies (71, 72 and 73) and `Amazon 3P` for every other company. `Walmart 3P` is Walmart Ads (Walmart Connect), named to match the Walmart.com sales channel.
+Amazon Ads are `Amazon 1P` for the Amazon Vendor Central companies (71, 72, 73, 77 and 78) and `Amazon 3P` for every other company. Company 78's Amazon account is on amazon.ca: its Amazon ad spend is converted from CAD to USD at each day's exchange rate, so it is in USD like every other company. `Walmart 3P` is Walmart Ads (Walmart Connect), named to match the Walmart.com sales channel.
 
 For Walmart 3P, `platform_name` is the Walmart Ads campaign type (`sba`, `sponsoredProducts`, `video`).
 
@@ -241,21 +241,21 @@ Product-level sales data. Use for revenue, discounts, refunds, units, and produc
 
 Available sales channels: Amazon 1P, Amazon 3P, Shopify, TikTok, Walmart 3P, Walmart Retail - US, Walmart Retail - Canada, Target Retail, Fred Meyer, Home Depot, Kohls.com, Kroger, Lowe's, Meijer, Menards (see **Sales channel names** above). See **Walmart 3P limitations** and **Channels without order-level data** below before reporting figures for those channels.
 
-**Channels without order-level data** (`query_order_line_metrics`, companies 71, 72 and 73):
+**Channels without order-level data** (`query_order_line_metrics`, companies 71, 72, 73, 77 and 78):
 
 These companies' order lines include channels that report **units and net sales only, with no individual orders**:
 
-- **`Amazon 1P`** — Amazon Vendor Central (one row per product per day).
-- **`Walmart Retail - US`, `Walmart Retail - Canada`, `Target Retail`, `Fred Meyer`, `Home Depot`, `Kohls.com`, `Kroger`, `Lowe's`, `Meijer`, and `Menards`** — retail store sales from the company's manually supplied Additional Sales sheet.
+- **`Amazon 1P`** — Amazon Vendor Central (one row per product per day), all five companies. Company 78's account is on amazon.ca: its `net_sales` is converted from CAD to USD at each day's exchange rate.
+- **`Walmart Retail - US`, `Walmart Retail - Canada`, `Target Retail`, `Fred Meyer`, `Home Depot`, `Kohls.com`, `Kroger`, `Lowe's`, `Meijer`, and `Menards`** — retail store sales from the company's manually supplied Additional Sales sheet, companies 71, 72 and 73 only. Companies 77 and 78 have no retail channels; their only channel without order-level data is `Amazon 1P`.
 
 For these rows `order_id`, `customer_id`, `order_sequence`, first-order and days/weeks/months-since-first-order fields, and subscription fields are null. Consequences:
 
 - **Order-level metrics are not available, not zero.** `order_count`, `customer_count` and `average_order_value` come back as 0 or null when only these channels are selected — that means the source has no order records, **not** that there were zero customer orders. Example: "Amazon 1P generated <net_sales> in net sales and <unit_count> units. Order count and AOV are not available for Amazon 1P because Vendor Central does not report individual orders." Never write "0 orders" or "no orders" for these channels.
-- **Whenever an answer for company 71, 72 or 73 involves order counts, AOV, customers, order sequence, or new-vs-repeat behaviour**, say that those figures cover only channels with order-level data (`Shopify`, `TikTok`, `Walmart 3P`) and that `Amazon 1P` and retail channel volume is excluded from them. Report those channels' `net_sales` and `unit_count` separately. Do not divide total net sales by `order_count` yourself — use `average_order_value`, which already excludes rows without an order.
+- **Whenever an answer for company 71, 72, 73, 77 or 78 involves order counts, AOV, customers, order sequence, or new-vs-repeat behaviour**, say that those figures cover only channels with order-level data (`Shopify`, `TikTok`, `Walmart 3P`) and that `Amazon 1P` volume (and, for 71, 72 and 73, retail channel volume) is excluded from them. Report those channels' `net_sales` and `unit_count` separately. Do not divide total net sales by `order_count` yourself — use `average_order_value`, which already excludes rows without an order.
 - **Populated measures:** only `net_sales` and `unit_count`. For `Amazon 1P`, `gross_sales`, `total_discount`, `total_refunds`, `shipping_price` and `cogs` are 0 because the source does not report them — do not report Amazon 1P gross sales, discounts, refunds or margins, and expect `gross_sales` < `net_sales` whenever Amazon 1P rows are included.
 - **Retail channel figures are allocated, not observed per day.** Each Additional Sales sheet row covers an inclusive start/end date range, and its `net_sales` and `unit_count` are spread evenly across every day in that range. A daily or weekly breakdown, or a date range that covers only part of a source period, therefore returns an allocated share, not sales measured on those dates, and daily values can be fractional. Do not present day-to-day or week-to-week movement in these channels as retailer performance; prefer totals over whole source periods. `net_sales` is in the company's reporting currency. `unit_count` is the quantity purchased as the company reports it, not individual items in a multipack (3 of a 6-count SKU is 3, not 18).
 - **Filters and dimensions that drop or bucket these rows:** `order_sequences`, `customer_ids`, `max_days_since_first_order`, and subscription-type values `First`, `Recurring`, or `Unknown` exclude them. `is_subscription: false` and `subscription_types: ["Non-subscription"]` include them because their flag is null; `is_subscription: true` excludes them. `date_column` = `revenue_recognition_date` or `first_order_date` excludes them (use the default `order_date`). Grouping by `order_id`, `customer_id`, `order_sequence` or the since-first-order dimensions puts them in a null group — label it "not available", not as a real order or customer. `Amazon 1P` rows have no `sku`, so `skus` filters exclude them; use `product_names` instead.
-- **`customer_type` on `Amazon 1P` rows is inferred from the product**, not from customer history: refill and replacement products are `Repeat`, everything else is `New`. Do not present it as measured new-vs-repeat customers. Retail channel rows have no `customer_type`, so a `customer_types` filter excludes them.
+- **`customer_type` on `Amazon 1P` rows is inferred from the product**, not from customer history: refill and replacement products are `Repeat`, every other named product is `New`. For companies 77 and 78, a product not yet in the company's Amazon catalog has no name and is `Unknown`, so `New` plus `Repeat` can be less than total `Amazon 1P` sales; report `Unknown` alongside them rather than leaving it out. As the catalog is backfilled, those products move to `New` or `Repeat` and their history regroups. Do not present it as measured new-vs-repeat customers. Retail channel rows have no `customer_type`, so a `customer_types` filter excludes them.
 - **Not in other order tools:** these rows are not in `query_order_metrics` or `query_customer_cohort_metrics`. Use `query_order_line_metrics` for total net sales and units across all channels.
 - **Additional Sales are only available here.** The retail channels are the company's manually supplied Additional Sales; there is no separate Additional Sales tool. Filter `sales_channels` to the retail channels (`Walmart Retail - US`, `Walmart Retail - Canada`, `Target Retail`, `Fred Meyer`, `Home Depot`, `Kohls.com`, `Kroger`, `Lowe's`, `Meijer`, `Menards`) to report them alone.
 
@@ -333,7 +333,7 @@ Amazon product-level traffic over time, keyed by Amazon's own parent / child ASI
 
 > **`Amazon 1P` limitation:** Amazon Vendor Central provides glance views, exposed as `page_views`, but does not provide sessions. `sessions` is therefore `null` for `Amazon 1P`. Calendar periods added to complete a series also return `null` for every metric when no source rows exist. Do not report null Amazon 1P sessions as zero. `Amazon 3P` (Seller Central) provides both metrics.
 
-The tool supports the `Amazon 1P` (Vendor Central, companies 71, 72 and 73) and `Amazon 3P` (Seller Central, every other Amazon company) sales channels.
+The tool supports the `Amazon 1P` (Vendor Central, companies 71, 72, 73, 77 and 78) and `Amazon 3P` (Seller Central, every other Amazon company) sales channels.
 
 | Metric | Definition |
 |---|---|
@@ -773,7 +773,7 @@ query_amazon_traffic_metrics(query={
 })
 ```
 
-For `Amazon 1P` (companies 71, 72 and 73), expect `sessions: null`; only `page_views` is available.
+For `Amazon 1P` (companies 71, 72, 73, 77 and 78), expect `sessions: null`; only `page_views` is available.
 
 **Recent individual 1- and 2-star reviews with their text:**
 ```
