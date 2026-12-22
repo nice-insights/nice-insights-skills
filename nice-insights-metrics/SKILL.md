@@ -312,7 +312,7 @@ Sales channels: `Amazon 1P` (Amazon Vendor Central inventory), `Amazon 3P` (Sell
 How each channel's dates work:
 
 - `Shopify`: each date is that day's closing stock (UTC). The latest date is yesterday, so current Shopify stock can be up to a day behind live stock. History starts when the daily snapshot began.
-- `Amazon 1P`: each date is an Amazon report date. Days Amazon did not report have no rows.
+- `Amazon 1P`: each date is an Amazon report date. Days Amazon did not report have no rows. The newest day(s) are also left out until Amazon has filled in the stock figures, so current stock is the latest complete report, usually a few days old.
 - `Amazon 3P`: history starts on 26 Nov 2026. Amazon only sends a product when its stock changes, so each day shows the product's latest stock Amazon sent on or before that day. If Amazon stops syncing, the dates stop advancing rather than repeating stale stock.
 - Retail channels: the sheet reports one count a week. Each count is carried forward to the following days (up to 6) until the next count, so daily retail rows repeat the latest weekly count. If the sheet is late, the dates stop advancing rather than repeating stale stock.
 
